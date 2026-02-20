@@ -1,0 +1,44 @@
+# Compiled executables
+simple_mixed_precision
+*.exe
+*.out
+
+# Object files
+*.o
+
+# LaTeX temporary files
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.toc
+*.nav
+*.snm
+*.synctex.gz
+*.vrb
+
+# Generated PDFs and plots
+*.pdf
+*.png
+
+# Generated data
+results.csv
+
+# Temporary markdown notes
+CLEANUP_SUMMARY.md
+OPTIMIZATIONS.md
+PRESENTATION_UPDATES.md
+README_LATEX.md
+presentation_script.md
+presentation_script_persian.md
+
+# IDE and editor files
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db

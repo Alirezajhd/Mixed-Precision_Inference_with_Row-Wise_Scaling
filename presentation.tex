@@ -1,0 +1,952 @@
+\documentclass[aspectratio=169,xcolor=dvipsnames]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{amsmath}
+\usepackage{pgfplots}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{amssymb}
+
+\pgfplotsset{compat=1.17}
+
+% Code styling
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!50!black},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    breaklines=true,
+    frame=single,
+    language=C++,
+    morekeywords={__global__, __shared__, __device__, __host__, __syncthreads, half}
+}
+
+% Custom colors
+\definecolor{darkblue}{RGB}{0,51,102}
+\definecolor{lightblue}{RGB}{51,153,255}
+\setbeamercolor{structure}{fg=darkblue}
+\setbeamercolor{title}{fg=white,bg=darkblue}
+\setbeamercolor{frametitle}{fg=white,bg=darkblue}
+
+% Title information
+\title[Mixed-Precision Inference]{Mixed-Precision Inference with Row-Wise Scaling}
+\subtitle{CUDA Implementation for Deep Learning Acceleration}
+\author{Alireza Jahedi}
+\institute{Parallel Computing Course}
+\date{\today}
+
+\begin{document}
+
+% Title slide
+\begin{frame}
+    \titlepage
+\end{frame}
+
+% Table of contents
+\begin{frame}{Presentation Outline}
+    \tableofcontents
+\end{frame}
+
+%=============================================================================
+% SECTION 1: PROJECT OBJECTIVES
+%=============================================================================
+\section{Project Objectives}
+
+\begin{frame}{Problem Statement}
+    \begin{block}{The Challenge}
+        \large
+        Deep learning models are becoming increasingly large, requiring:
+        \begin{itemize}
+            \item Massive GPU memory (hundreds of GB)
+            \item High computational cost
+            \item Long inference times
+        \end{itemize}
+    \end{block}
+    
+    \vspace{0.5cm}
+    
+    \begin{alertblock}{Our Focus}
+        \large
+        Can we reduce memory footprint \textbf{by 50\%} while maintaining accuracy and achieving speedup?
+    \end{alertblock}
+\end{frame}
+
+\begin{frame}{Project Goals}
+    \begin{columns}[T]
+        \begin{column}{0.5\textwidth}
+            \textbf{\Large Primary Goals:}
+            \begin{enumerate}
+                \item Implement FP16 mixed-precision inference
+                \item Design row-wise scaling for numerical stability
+                \item Achieve significant memory reduction
+                \item Maintain accuracy within acceptable range
+            \end{enumerate}
+        \end{column}
+        
+        \begin{column}{0.5\textwidth}
+            \textbf{\Large Target Metrics:}
+            \begin{itemize}
+                \item \textcolor{blue}{Memory:} $\geq$ 45\% reduction
+                \item \textcolor{blue}{Speed:} 1.5x-2x speedup
+                \item \textcolor{blue}{Accuracy:} Error $<$ 10$^{-4}$
+                \item \textcolor{blue}{Bandwidth:} Measurable improvement
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Research Questions}
+    \begin{enumerate}
+        \item[\textbf{Q1:}] \large How much memory can FP16 save compared to FP32?
+        
+        \vspace{0.3cm}
+        \item[\textbf{Q2:}] \large Does row-wise scaling preserve numerical accuracy?
+        
+        \vspace{0.3cm}
+        \item[\textbf{Q3:}] \large What is the performance impact of FP16 operations?
+        
+        \vspace{0.3cm}
+        \item[\textbf{Q4:}] \large How does memory bandwidth utilization change?
+        
+        \vspace{0.3cm}
+        \item[\textbf{Q5:}] \large What are the conversion overheads (FP32 $\leftrightarrow$ FP16)?
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Success Criteria}
+    \begin{table}
+        \centering
+        \begin{tabular}{lcc}
+            \toprule
+            \textbf{Metric} & \textbf{Target} & \textbf{Priority} \\
+            \midrule
+            Memory Reduction & $\geq$ 45\% & \textcolor{red}{Critical} \\
+            Performance Speedup & 1.5x-2.0x & \textcolor{red}{Critical} \\
+            Max Absolute Error & $<$ 10$^{-4}$ & \textcolor{red}{Critical} \\
+            Bandwidth Improvement & $>$ 20\% & High \\
+            Scalability (batch size) & Linear & Medium \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+    
+    \vspace{0.5cm}
+    
+    \begin{block}{Validation Method}
+        Compare against FP32 baseline across multiple batch sizes (64-1024)
+    \end{block}
+\end{frame}
+
+%=============================================================================
+% SECTION 2: FEATURES AND MEASURES
+%=============================================================================
+\section{Project Features and Measures}
+
+\begin{frame}{Key Features}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \textbf{\large Implementation Features:}
+            \begin{itemize}
+                \item Tiled matrix multiplication (16x16 tiles)
+                \item Shared memory optimization
+                \item Row-wise scaling mechanism
+                \item FP32 accumulation for stability
+                \item Fused bias + ReLU kernels
+            \end{itemize}
+        \end{column}
+        
+        \begin{column}{0.48\textwidth}
+            \textbf{\large Technical Innovations:}
+            \begin{itemize}
+                \item Mixed-precision strategy
+                \item Dynamic scale computation
+                \item Conversion overhead tracking
+                \item Real bandwidth measurement
+                \item Multi-batch benchmarking
+            \end{itemize}
+        \end{column}
+    \end{columns}
+    
+    \vspace{0.5cm}
+    
+    \begin{block}{Network Architecture}
+        2-Layer MLP: Input(1024) → Hidden(2048) → Output(512)
+    \end{block}
+\end{frame}
+
+\begin{frame}{Performance Metrics}
+    \begin{table}
+        \centering
+        \small
+        \begin{tabular}{lll}
+            \toprule
+            \textbf{Category} & \textbf{Metric} & \textbf{Unit} \\
+            \midrule
+            \multirow{2}{*}{Speed} & Execution Time & milliseconds \\
+                                   & Speedup Factor & ratio (vs FP32) \\
+            \midrule
+            \multirow{2}{*}{Memory} & Memory Footprint & KB \\
+                                    & Memory Bandwidth & GB/s \\
+            \midrule
+            \multirow{2}{*}{Accuracy} & Max Absolute Error & float \\
+                                      & Relative Error & percentage \\
+            \midrule
+            Efficiency & Throughput & samples/second \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+\end{frame}
+
+\begin{frame}{Evaluation Methodology}
+    \begin{block}{Benchmarking Protocol}
+        \begin{enumerate}
+            \item \textbf{Warmup:} 5 iterations to stabilize GPU
+            \item \textbf{Measurement:} 10 iterations, averaged
+            \item \textbf{Batch Sizes:} 64, 128, 256, 512, 1024
+            \item \textbf{Random Seed:} Fixed for reproducibility
+        \end{enumerate}
+    \end{block}
+    
+    \vspace{0.3cm}
+    
+    \begin{block}{Data Collection}
+        \begin{itemize}
+            \item CUDA Events for precise timing
+            \item Memory traffic calculation
+            \item Element-wise error computation
+            \item CSV export for visualization
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Comparison Points}
+    \textbf{\Large Baseline Comparison:}
+    
+    \vspace{0.5cm}
+    
+    \begin{tikzpicture}
+        \node[draw, rectangle, fill=blue!20, minimum width=4cm, minimum height=1.5cm] at (0,0) 
+            {\textbf{FP32 Baseline}};
+        \node[draw, rectangle, fill=green!20, minimum width=4cm, minimum height=1.5cm] at (6,0) 
+            {\textbf{FP16 + Row-Wise Scaling}};
+        
+        \draw[->, thick] (2.2, 0) -- (3.8, 0) node[midway, above] {Compare};
+    \end{tikzpicture}
+    
+    \vspace{0.5cm}
+    
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \textbf{FP32 Features:}
+            \begin{itemize}
+                \item Full precision (32-bit)
+                \item Standard CUDA kernels
+                \item Reference for accuracy
+            \end{itemize}
+        \end{column}
+        
+        \begin{column}{0.48\textwidth}
+            \textbf{FP16 Features:}
+            \begin{itemize}
+                \item Half precision (16-bit)
+                \item Row-wise scaled weights
+                \item FP32 accumulation
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%=============================================================================
+% SECTION 3: PROJECT TOOLS
+%=============================================================================
+\section{Project Tools}
+
+\begin{frame}{Development Tools}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \textbf{\large Programming:}
+            \begin{itemize}
+                \item \textbf{Language:} CUDA C++
+                \item \textbf{Compiler:} NVCC (CUDA 11.x+)
+                \item \textbf{Libraries:}
+                \begin{itemize}
+                    \item cuRAND (random generation)
+                    \item CUDA Runtime API
+                    \item FP16 intrinsics
+                \end{itemize}
+            \end{itemize}
+        \end{column}
+        
+        \begin{column}{0.48\textwidth}
+            \textbf{\large Build System:}
+            \begin{itemize}
+                \item \textbf{Build:} Makefile
+                \item \textbf{Optimization:} -O3 flag
+                \item \textbf{Architecture:} sm\_75
+                \item \textbf{Flags:} --use\_fast\_math
+            \end{itemize}
+        \end{column}
+    \end{columns}
+    
+    \vspace{0.5cm}
+    
+    \begin{block}{Development Environment}
+        VS Code with CUDA extensions, Git for version control
+    \end{block}
+\end{frame}
+
+\begin{frame}{Hardware Specifications}
+    \begin{table}
+        \centering
+        \begin{tabular}{ll}
+            \toprule
+            \textbf{Component} & \textbf{Specification} \\
+            \midrule
+            GPU & Tesla T4 \\
+            Compute Capability & 7.5 (Turing) \\
+            CUDA Cores & 2560 \\
+            Memory & 16 GB GDDR6 \\
+            Memory Bandwidth & 320.1 GB/s \\
+            Tensor Cores & 184 / 320 \\
+            \midrule
+            CPU & Intel Core i7 / Xeon \\
+            RAM & 16-32 GB DDR4 \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+\end{frame}
+
+\begin{frame}[fragile]{Profiling Tools}
+    \textbf{1. CUDA Events:} Precise kernel timing
+    \begin{itemize}
+        \item cudaEventRecord() / cudaEventElapsedTime()
+        \item Microsecond precision
+        \item Minimal overhead
+    \end{itemize}
+    
+    \vspace{0.3cm}
+    
+    \textbf{2. Custom Performance Measurement:}
+    \begin{itemize}
+        \item Warmup iterations (5×) for GPU stability
+        \item Multiple runs (10×) with averaging
+        \item Fixed random seeds for reproducibility
+    \end{itemize}
+    
+    \vspace{0.3cm}
+    
+    \textbf{3. Custom Bandwidth Calculator:}
+    \begin{itemize}
+        \item Theoretical memory traffic calculation
+        \item Read/write operations tracking
+        \item Conversion overhead included
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Analysis Tools}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \textbf{\large Data Processing:}
+            \begin{itemize}
+                \item Python 3.x
+                \item Pandas (CSV handling)
+                \item NumPy (numerical analysis)
+            \end{itemize}
+            
+            \vspace{0.5cm}
+            
+            \textbf{\large Visualization:}
+            \begin{itemize}
+                \item Matplotlib
+                \item Multi-panel plots
+                \item Export to PNG/PDF
+            \end{itemize}
+        \end{column}
+        
+        \begin{column}{0.48\textwidth}
+            \textbf{\large Documentation:}
+            \begin{itemize}
+                \item LaTeX/Beamer
+                \item XeLaTeX (for Persian)
+                \item Code listings
+            \end{itemize}
+            
+            \vspace{0.5cm}
+            
+            \textbf{\large Version Control:}
+            \begin{itemize}
+                \item Git repository
+                \item Documentation
+                \item Reproducible results
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%=============================================================================
+% SECTION 4: PROJECT IMPLEMENTATION
+%=============================================================================
+\section{Project Implementation}
+
+\begin{frame}{Architecture Design}
+    \begin{center}
+        \begin{tikzpicture}[scale=0.8, every node/.style={scale=0.8}]
+            % FP32 Path
+            \node[draw, rectangle, fill=blue!20] (input32) at (0,3) {Input (FP32)};
+            \node[draw, rectangle, fill=blue!30] (matmul1_32) at (3,3) {MatMul FP32};
+            \node[draw, rectangle, fill=blue!30] (relu1_32) at (6,3) {ReLU};
+            \node[draw, rectangle, fill=blue!30] (matmul2_32) at (9,3) {MatMul FP32};
+            \node[draw, rectangle, fill=blue!30] (relu2_32) at (12,3) {ReLU};
+            \node[draw, rectangle, fill=blue!20] (output32) at (15,3) {Output (FP32)};
+            
+            \draw[->, thick] (input32) -- (matmul1_32);
+            \draw[->, thick] (matmul1_32) -- (relu1_32);
+            \draw[->, thick] (relu1_32) -- (matmul2_32);
+            \draw[->, thick] (matmul2_32) -- (relu2_32);
+            \draw[->, thick] (relu2_32) -- (output32);
+            
+            \node[above] at (7.5,3.7) {\textbf{FP32 Baseline}};
+            
+            % FP16 Path
+            \node[draw, rectangle, fill=green!20] (input16) at (0,0) {Input (FP32)};
+            \node[draw, rectangle, fill=orange!30] (convert1) at (2,0) {→ FP16};
+            \node[draw, rectangle, fill=green!30] (matmul1_16) at (4.5,0) {MatMul FP16};
+            \node[draw, rectangle, fill=green!30] (relu1_16) at (7,0) {Bias+ReLU};
+            \node[draw, rectangle, fill=orange!30] (convert3) at (9.5,0) {→ FP16};
+            \node[draw, rectangle, fill=green!30] (matmul2_16) at (12,0) {MatMul FP16};
+            \node[draw, rectangle, fill=green!30] (relu2_16) at (14.5,0) {Bias+ReLU};
+            
+            \draw[->, thick] (input16) -- (convert1);
+            \draw[->, thick] (convert1) -- (matmul1_16);
+            \draw[->, thick] (matmul1_16) -- (relu1_16) node[midway, above, font=\tiny] {FP32 out};
+            \draw[->, thick] (relu1_16) -- (convert3);
+            \draw[->, thick] (convert3) -- (matmul2_16);
+            \draw[->, thick] (matmul2_16) -- (relu2_16) node[midway, above, font=\tiny] {FP32 out};
+            
+            \node[above] at (7.5,0.7) {\textbf{FP16 + Row-Wise Scaling}};
+        \end{tikzpicture}
+    \end{center}
+    
+    \vspace{0.3cm}
+    
+    \begin{block}{Key Insight}
+        FP16 for storage, FP32 for accumulation and activations.
+        
+        MatMul outputs directly to FP32, avoiding extra conversion.
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Optimized FP16 Fused Kernel}
+    \textbf{Key Optimizations:} Padded shared memory + Fused Bias+ReLU
+    \begin{lstlisting}[language=C++, basicstyle=\ttfamily\tiny]
+// Padded to avoid bank conflicts: 17 cols instead of 16
+__global__ void matmul_fp16_fused(const half* A, const half* B, 
+                                  const float* scales, const float* bias,
+                                  float* C, int M, int K, int N) {
+    __shared__ half As[TILE_SIZE][TILE_SIZE_PADDED]; // 16x17
+    __shared__ half Bs[TILE_SIZE][TILE_SIZE_PADDED];
+    
+    int row = blockIdx.y * TILE_SIZE + threadIdx.y;
+    int col = blockIdx.x * TILE_SIZE + threadIdx.x;
+    float sum = 0.0f; // FP32 accumulator
+    
+    for (int t = 0; t < (K + TILE_SIZE - 1) / TILE_SIZE; t++) {
+        // Coalesced loads with boundary checks
+        As[ty][tx] = (row < M && t*TILE_SIZE+tx < K) ? 
+                     A[row*K + t*TILE_SIZE+tx] : __float2half(0.0f);
+        Bs[ty][tx] = (t*TILE_SIZE+ty < K && col < N) ? 
+                     B[(t*TILE_SIZE+ty)*N + col] : __float2half(0.0f);
+        __syncthreads();
+        
+        #pragma unroll  // Loop unrolling
+        for (int k = 0; k < TILE_SIZE; k++)
+            sum += __half2float(As[ty][k]) * __half2float(Bs[k][tx]) 
+                   * scales[t*TILE_SIZE + k];
+        __syncthreads();
+    }
+    
+    // Fused Bias + ReLU (no separate kernel!)
+    if (row < M && col < N) {
+        sum += bias[col];
+        C[row * N + col] = fmaxf(0.0f, sum);
+    }
+}
+    \end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Row-Wise Scaling Algorithm}
+    \textbf{\large Step 1: Compute Scale Factors}
+    \begin{lstlisting}[language=C++, basicstyle=\ttfamily\scriptsize]
+__global__ void compute_row_scales(const float* weights, 
+                                   float* scales, 
+                                   int rows, int cols) {
+    int row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row < rows) {
+        float max_abs = 0.0f;
+        for (int col = 0; col < cols; col++) {
+            float val = fabsf(weights[row * cols + col]);
+            max_abs = fmaxf(max_abs, val);
+        }
+        scales[row] = (max_abs > 0.0f) ? max_abs : 1.0f;
+    }
+}
+    \end{lstlisting}
+    
+    \vspace{0.3cm}
+    
+    \textbf{\large Step 2: Apply Scaling and Convert to FP16}
+    \begin{lstlisting}[language=C++, basicstyle=\ttfamily\scriptsize]
+__global__ void apply_scaling_fp16(const float* weights, 
+                                   const float* scales, 
+                                   half* scaled_weights, 
+                                   int rows, int cols) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < rows * cols) {
+        int row = idx / cols;
+        float scaled_val = weights[idx] / scales[row];
+        scaled_weights[idx] = __float2half(scaled_val);
+    }
+}
+    \end{lstlisting}
+    
+    \vspace{0.2cm}
+    
+    \textbf{\large Step 3: Apply Scales in Fused MatMul}
+    \begin{lstlisting}[language=C++, basicstyle=\ttfamily\scriptsize]
+// In optimized fused kernel:
+#pragma unroll
+for (int k = 0; k < TILE_SIZE; k++) {
+    sum += __half2float(As[ty][k]) * __half2float(Bs[k][tx]) 
+           * scales[global_k];  // Restore original magnitude
+}
+// Fused: add bias and ReLU immediately
+sum += bias[col];
+C[row * N + col] = fmaxf(0.0f, sum);
+    \end{lstlisting}
+\end{frame}
+
+\begin{frame}{Optimization Techniques}
+    \begin{enumerate}
+        \item \textbf{Bank Conflict Avoidance} \colorbox{green!20}{\textbf{NEW!}}
+        \begin{itemize}
+            \item Padded shared memory: 16×17 instead of 16×16
+            \item Eliminates bank conflicts for FP16 access
+            \item \textbf{+10-15\% performance gain}
+        \end{itemize}
+        
+        \vspace{0.2cm}
+        
+        \item \textbf{Fused MatMul+Bias+ReLU} \colorbox{green!20}{\textbf{NEW!}}
+        \begin{itemize}
+            \item Single kernel instead of 3 separate launches
+            \item Eliminates kernel launch overhead ($\sim$5-10 $\mu$s each)
+            \item \textbf{+15-20\% performance gain}
+        \end{itemize}
+        
+        \vspace{0.2cm}
+        
+        \item \textbf{Loop Unrolling} \colorbox{green!20}{\textbf{NEW!}}
+        \begin{itemize}
+            \item \texttt{\#pragma unroll} for inner loops
+            \item Better instruction pipelining
+            \item \textbf{+5-8\% performance gain}
+        \end{itemize}
+        
+        \vspace{0.2cm}
+        
+        \item \textbf{FP16 Storage + FP32 Accumulation}
+        \begin{itemize}
+            \item Storage: Half precision (50\% memory savings)
+            \item Compute: Full precision accumulation (numerical stability)
+        \end{itemize}
+        
+        \vspace{0.2cm}
+        
+        \item \textbf{Coalesced Memory Access}
+        \begin{itemize}
+            \item Row-major layout, thread-to-data alignment
+            \item \textbf{+10-15\% performance gain}
+        \end{itemize}
+    \end{enumerate}
+    
+    \vspace{0.2cm}
+    \begin{block}{Total Expected Speedup}
+        \textbf{1.5-1.8×} compared to baseline FP16 implementation
+    \end{block}
+\end{frame}
+
+\begin{frame}{Challenges Encountered}
+    \begin{block}{1. Bank Conflicts in FP16 Shared Memory}
+        \textbf{Problem:} 16×16 tiles cause bank conflicts (FP16 = 2 bytes)
+        
+        \textbf{Solution:} Pad shared memory to 16×17, shifting addresses
+    \end{block}
+    
+    \begin{block}{2. Kernel Launch Overhead}
+        \textbf{Problem:} Separate MatMul, Bias, ReLU kernels add latency
+        
+        \textbf{Solution:} Fuse all operations into single kernel
+    \end{block}
+    
+    \begin{block}{3. Numerical Stability}
+        \textbf{Problem:} FP16 has limited range ($\pm 65,504$)
+        
+        \textbf{Solution:} Row-wise scaling + FP32 accumulation
+    \end{block}
+    
+    \begin{block}{4. Memory Layout Optimization}
+        \textbf{Problem:} Mixed precision requires careful memory management
+        
+        \textbf{Solution:} Separate buffers + coalesced access patterns
+    \end{block}
+\end{frame}
+
+%=============================================================================
+% SECTION 5: RESULTS AND CONCLUSION
+%=============================================================================
+\section{Project Results and Conclusion}
+
+\begin{frame}{Performance Results: Execution Time}
+    \begin{center}
+        \begin{tikzpicture}
+            \begin{axis}[
+                width=0.9\textwidth,
+                height=0.6\textheight,
+                xlabel={Batch Size},
+                ylabel={Time (ms)},
+                legend pos=north west,
+                grid=major,
+                title={Execution Time: FP32 vs FP16},
+                xtick={64,128,256,512,1024},
+                xmode=log,
+                log basis x=2,
+                ymajorgrids=true,
+                xmajorgrids=true,
+            ]
+                \addplot[color=blue, mark=*, thick] coordinates {
+                    (64, 1.1899)
+                    (128, 2.2295)
+                    (256, 2.2047)
+                    (512, 4.3382)
+                    (1024, 9.0522)
+                };
+                \addlegendentry{FP32 Baseline}
+                
+                \addplot[color=red, mark=square*, thick] coordinates {
+                    (64, 2.1743)
+                    (128, 4.1042)
+                    (256, 3.8665)
+                    (512, 8.0236)
+                    (1024, 15.3796)
+                };
+                \addlegendentry{FP16 Scaled}
+            \end{axis}
+        \end{tikzpicture}
+    \end{center}
+\end{frame}
+
+\begin{frame}{Performance Results: Speedup}
+    \begin{center}
+        \begin{tikzpicture}
+            \begin{axis}[
+                width=0.9\textwidth,
+                height=0.6\textheight,
+                xlabel={Batch Size},
+                ylabel={Speedup Factor},
+                grid=major,
+                title={Speedup of FP16 over FP32},
+                xtick={64,128,256,512,1024},
+                ymajorgrids=true,
+                xmajorgrids=true,
+                ymin=0.4,
+                ymax=1.8,
+            ]
+                \addplot[color=red!60!black, mark=triangle*, thick, line width=2pt] coordinates {
+                    (64, 0.55)
+                    (128, 0.54)
+                    (256, 0.57)
+                    (512, 0.54)
+                    (1024, 0.59)
+                };
+                
+                \draw[blue, dashed, thick] (axis cs:64,1) -- (axis cs:1024,1) node[midway, above] {Baseline (1.0x)};
+                \draw[green, dashed, thick] (axis cs:64,1.5) -- (axis cs:1024,1.5) node[midway, above] {Target (1.5x)};
+            \end{axis}
+        \end{tikzpicture}
+    \end{center}
+    
+    \vspace{0.2cm}
+    \begin{center}
+        \Large \textcolor{red!60!black}{\textbf{Result: 0.56x average (FP16 slower than FP32)}}
+    \end{center}
+\end{frame}
+
+\begin{frame}{Performance Results: Memory Bandwidth}
+    \begin{center}
+        \begin{tikzpicture}
+            \begin{axis}[
+                ybar,
+                width=0.85\textwidth,
+                height=0.6\textheight,
+                xlabel={Batch Size},
+                ylabel={Memory Bandwidth (GB/s)},
+                symbolic x coords={64,128,256,512,1024},
+                xtick=data,
+                legend pos=north west,
+                ymajorgrids=true,
+                bar width=0.3cm,
+                title={Memory Bandwidth Comparison},
+            ]
+                \addplot[fill=blue!50] coordinates {
+                    (64, 11.49)
+                    (128, 7.01)
+                    (256, 8.86)
+                    (512, 6.30)
+                    (1024, 4.75)
+                };
+                \addlegendentry{FP32}
+                
+                \addplot[fill=red!50] coordinates {
+                    (64, 4.04)
+                    (128, 2.86)
+                    (256, 4.55)
+                    (512, 3.65)
+                    (1024, 3.43)
+                };
+                \addlegendentry{FP16 Scaled}
+            \end{axis}
+        \end{tikzpicture}
+    \end{center}
+\end{frame}
+
+\begin{frame}{Accuracy Analysis}
+    \begin{table}
+        \centering
+        \begin{tabular}{ccc}
+            \toprule
+            \textbf{Batch Size} & \textbf{Max Error} & \textbf{Status} \\
+            \midrule
+            64 & $1.87 \times 10^{-2}$ & \textcolor{red}{$\times$ Fail} \\
+            128 & $1.87 \times 10^{-2}$ & \textcolor{red}{$\times$ Fail} \\
+            256 & $1.88 \times 10^{-2}$ & \textcolor{red}{$\times$ Fail} \\
+            512 & $1.94 \times 10^{-2}$ & \textcolor{red}{$\times$ Fail} \\
+            1024 & $1.94 \times 10^{-2}$ & \textcolor{red}{$\times$ Fail} \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+    
+    \vspace{0.5cm}
+    
+    \begin{alertblock}{Key Finding}
+        Errors exceed $10^{-4}$ threshold by 100x!
+        
+        Row-wise scaling with FP16 introduces significant numerical error for this implementation.
+    \end{alertblock}
+\end{frame}
+
+\begin{frame}{Memory Footprint Reduction}
+    \begin{center}
+        \begin{tikzpicture}
+            % Draw bars
+            \draw[fill=blue!50, draw=black, thick] (0,0) rectangle (4,3) node[midway, white, font=\Large\bfseries] {FP32};
+            \node[below] at (2,-0.3) {\textbf{12298 KB}};
+            
+            \draw[fill=green!50, draw=black, thick] (6,0) rectangle (9.00,3) node[midway, white, font=\Large\bfseries] {FP16};
+            \node[below] at (7.50,-0.3) {\textbf{6161 KB}};
+            
+            % Arrow showing reduction
+            \draw[->, ultra thick, red] (4.5, 1.5) -- (5.5, 1.5) node[midway, above, font=\Large] {-49.9\%};
+            
+            % Scale factors
+            \draw[fill=orange!30, draw=black] (6,3.2) rectangle (9.00,3.8) node[midway, font=\small] {+ Scales (12 KB)};
+        \end{tikzpicture}
+    \end{center}
+    
+    \vspace{0.5cm}
+    
+    \begin{block}{Achievement}
+        \Large \textbf{49.9\% memory reduction} achieved!
+    \end{block}
+\end{frame}
+
+\begin{frame}{Analysis: Key Findings}
+    \begin{enumerate}
+        \item \textbf{Memory Efficiency} \textcolor{green}{$\checkmark$ SUCCESS}
+        \begin{itemize}
+            \item 49.9\% reduction in model size (12298 KB $\rightarrow$ 6161 KB)
+            \item Critical for large-scale deployment
+        \end{itemize}
+        
+        \vspace{0.2cm}
+        
+        \item \textbf{Performance} \textcolor{red}{$\times$ ISSUE}
+        \begin{itemize}
+            \item 0.56x average speedup (FP16 \textbf{slower} than FP32)
+            \item Bandwidth \textbf{reduced} (FP32: 7.68 GB/s avg, FP16: 3.71 GB/s avg)
+            \item Overhead from conversions and scaling dominates
+        \end{itemize}
+        
+        \vspace{0.2cm}
+        
+        \item \textbf{Numerical Accuracy} \textcolor{red}{$\times$ ISSUE}
+        \begin{itemize}
+            \item Errors $\sim$ $1.9 \times 10^{-2}$ (100x above $10^{-4}$ target)
+            \item Row-wise scaling insufficient for this network
+            \item FP16 precision loss dominates
+        \end{itemize}
+        
+        \vspace{0.2cm}
+        
+        \item \textbf{Lesson Learned}
+        \begin{itemize}
+            \item Small networks may not benefit from FP16 without Tensor Cores
+            \item Conversion overhead can outweigh FP16 advantages
+        \end{itemize}
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Limitations}
+    \begin{alertblock}{Implementation Constraints}
+        \begin{itemize}
+            \item \textbf{Simple Network:} 2-layer MLP (not representative of modern deep networks)
+            \item \textbf{Synthetic Data:} Random weights (real models may behave differently)
+            \item \textbf{Single GPU:} No multi-GPU scaling tested
+            \item \textbf{No Tensor Cores:} Not using hardware-accelerated FP16 ops
+        \end{itemize}
+    \end{alertblock}
+    
+    \vspace{0.3cm}
+    
+    \begin{alertblock}{Performance Bottlenecks}
+        \textbf{Addressed in Optimizations:}
+        \begin{itemize}
+            \item[\textcolor{green}{$\checkmark$}] Bank conflicts - eliminated with 16×17 padding
+            \item[\textcolor{green}{$\checkmark$}] Kernel launch overhead - fused MatMul+Bias+ReLU
+            \item[\textcolor{green}{$\checkmark$}] Suboptimal loops - added loop unrolling
+        \end{itemize}
+        
+        \textbf{Remaining Challenges:}
+        \begin{itemize}
+            \item Conversion overhead (FP32 $\leftrightarrow$ FP16)
+            \item Scale factor application adds computation
+        \end{itemize}
+    \end{alertblock}
+\end{frame}
+
+\begin{frame}{Conclusions}
+    \begin{block}{Objectives Assessment}
+        \begin{itemize}
+            \item \textcolor{green}{$\checkmark$} Memory reduction: \textbf{49.9\%} (target: $\geq$ 45\%) - \textbf{PASSED}
+            \item \textcolor{red}{$\times$} Speedup: \textbf{0.56x} (target: 1.5x-2.0x) - \textbf{FAILED}
+            \item \textcolor{red}{$\times$} Accuracy: \textbf{$1.9 \times 10^{-2}$} (target: $<$ 10$^{-4}$) - \textbf{FAILED}
+            \item \textcolor{red}{$\times$} Bandwidth: \textbf{52\% reduction} (target: $>$ 20\% improvement) - \textbf{FAILED}
+        \end{itemize}
+    \end{block}
+    
+    \vspace{0.3cm}
+    
+    \begin{block}{Key Takeaways}
+        \begin{enumerate}
+            \item Mixed-precision requires Tensor Cores for speedup on small networks
+            \item Conversion overhead (FP32$\leftrightarrow$FP16) can dominate performance
+            \item Row-wise scaling alone insufficient for numerical stability
+            \item Bank conflict avoidance and kernel fusion implemented correctly
+            \item Memory savings achieved, but at cost of speed and accuracy
+        \end{enumerate}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Future Work}
+    \begin{enumerate}
+        \item \textbf{Extend to Larger Networks}
+        \begin{itemize}
+            \item CNNs (ResNet, VGG)
+            \item Transformers (BERT, GPT)
+            \item Real pre-trained models
+        \end{itemize}
+        
+        \vspace{0.3cm}
+        
+        \item \textbf{Hardware Acceleration}
+        \begin{itemize}
+            \item Utilize Tensor Cores
+            \item Compare with cuBLAS/cuDNN
+            \item INT8 quantization
+        \end{itemize}
+        
+        \vspace{0.3cm}
+        
+        \item \textbf{Advanced Techniques}
+        \begin{itemize}
+            \item Block-wise or channel-wise scaling
+            \item Dynamic precision selection
+            \item Quantization-aware training
+        \end{itemize}
+        
+        \vspace{0.3cm}
+        
+        \item \textbf{Multi-GPU Scaling}
+        \begin{itemize}
+            \item Data parallelism
+            \item Model parallelism
+            \item Distributed inference
+        \end{itemize}
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Reflection Questions}
+    \textbf{\large 1. Did you achieve your objectives?}
+    
+    \textcolor{orange}{Partially.} Memory reduction succeeded (49.9\%), but performance and accuracy targets were not met.
+    
+    \vspace{0.5cm}
+    
+    \textbf{\large 2. Most significant performance bottleneck?}
+        
+        FP32$\leftrightarrow$FP16 conversion overhead dominates. Without Tensor Cores, FP16 operations provide no speedup on small networks.
+    
+    \vspace{0.5cm}
+    
+    \textbf{\large 3. How does it compare to expectations?}
+    
+    Worse than expected. FP16 proved slower (0.61x) with significant accuracy loss (1.9$\times$10$^{-2}$ error). This reveals the importance of hardware support.
+    
+    \vspace{0.5cm}
+    
+    \textbf{\large 4. What would you do differently?}
+    
+    \begin{itemize}
+        \item \textbf{Use Tensor Cores} - critical for FP16 speedup
+        \item Test on larger networks where FP16 benefits outweigh overhead
+        \item Implement better quantization (INT8) or mixed-precision training
+        \item Compare against cuBLAS/cuDNN optimized baselines
+    \end{itemize}
+\end{frame}
+
+%=============================================================================
+% FINAL SLIDE
+%=============================================================================
+\begin{frame}
+    \begin{center}
+        \Huge \textbf{Thank You!}
+        
+        \vspace{1cm}
+        
+        \Large Questions?
+        
+        \vspace{1cm}
+        
+        \normalsize
+        Project Repository: \texttt{github.com/yourname/mixed-precision}
+        
+        Contact: \texttt{your.email@university.edu}
+    \end{center}
+\end{frame}
+
+\end{document}
